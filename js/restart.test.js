@@ -125,3 +125,24 @@ describe("browser restart with stale tracked tab IDs", () => {
     expect(sb2.getState().ut.time_used).toBe(60);
   });
 });
+
+describe("restart and credit reset timing", () => {
+  it("does not treat browser downtime as use when pruning", () => {
+    // 5 minutes every 10: credits reset after 300s without use.
+    const w = newWorld({ allowed: 5, period: 10 });
+    const sb1 = w.newSb();
+    sb1.blockThisTabChange(5, BLOCKED);
+    w.tick(sb1, 5); // last use ends at t=300, all 300s used
+    expect(sb1.getBlockedTabs()).toEqual([5]); // exhausted
+
+    // Browser closed for 200s (> 120s, < the 300s reset window), so the reset
+    // is not yet due at restart. Pruning the stale tab must not move last_end
+    // to the restart time.
+    const sb2 = w.restart(sb1, 200); // t=500
+    expect(sb2.reconcileTabs([{ id: 1, url: OK }])).toEqual([]);
+
+    // Reset is due at t=600 (300s after the last use), not t=800.
+    w.now = 700;
+    expect(sb2.blockThisTabChange(9, BLOCKED)).toBe(false); // credits are back
+  });
+});

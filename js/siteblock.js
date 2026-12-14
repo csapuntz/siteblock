@@ -55,12 +55,14 @@ class UsageTracker {
     if (this.#last_start !== -1) {
       const end = this.#time_cb();
       if (end > this.#last_start + 120) {
-        // Don't count the time
+        // Don't count the time. We have no evidence of use since last_start
+        // (e.g. the browser was closed), so leave last_end alone; otherwise
+        // the downtime would be treated as use and delay the credit reset.
       } else if (end > this.#last_start) {
         this.#time_used += end - this.#last_start;
+        this.#last_end = end;
       }
       this.#last_start = end;
-      this.#last_end = end;
     }
   };
 
