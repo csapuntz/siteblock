@@ -17,4 +17,3 @@ async function resolveUseSyncDefault(localItems) {
 }
 
 export { resolveUseSyncDefault };
-
