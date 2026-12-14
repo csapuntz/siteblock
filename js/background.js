@@ -38,13 +38,21 @@ async function setupOffscreenDocument(path) {
 }
 
 /**
+ * Send a tab to the blocked page. Best effort: never throws. Failures are
+ * expected (the tab closed since we looked, or the user is dragging it), and
+ * a tab that is still tracked while credits are exhausted is retried by the
+ * minute alarm.
  * @param {number} id
  * @param {string} tab_url
  */
 async function block(id, tab_url) {
-  await chrome.tabs.update(id, {
-    url: `${chrome.runtime.getURL("../html/blocked.html")}?url=${escape(tab_url)}`,
-  });
+  try {
+    await chrome.tabs.update(id, {
+      url: `${chrome.runtime.getURL("../html/blocked.html")}?url=${escape(tab_url)}`,
+    });
+  } catch (e) {
+    console.error(`Failed to block tab ${id}:`, e);
+  }
 }
 
 /** @param {chrome.tabs.Tab} tab */
@@ -102,7 +110,16 @@ async function checkBlockedTabs() {
   const a = sb.getBlockedTabs();
 
   for (const tabId of a) {
-    const tab = await chrome.tabs.get(tabId);
+    /** @type {chrome.tabs.Tab} */
+    let tab;
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch (e) {
+      // The tab no longer exists; stop tracking it and carry on.
+      console.error(`Tab ${tabId} is gone, untracking:`, e);
+      sb.blockThisTabChange(tabId, null);
+      continue;
+    }
     await block(tabId, tab.url ?? "");
   }
 
@@ -119,13 +136,7 @@ async function checkBlockedTabs() {
  */
 async function processTabs(tabs) {
   for (const tabId of sb.reconcileTabs(tabs)) {
-    try {
-      await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
-    } catch (e) {
-      // e.g. the tab was closed since the snapshot, or the user is dragging
-      // it. Don't let one tab abort startup or skip persisting state.
-      console.error(`Failed to block tab ${tabId}:`, e);
-    }
+    await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
   }
 
   maybePersistState("processTabs");
