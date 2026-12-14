@@ -8,40 +8,109 @@ function processWindows(sb, tabs) {
   sb.pruneTabs(tabs.map((t) => t.id));
 }
 
+const BLOCKED = "http://blocked.com";
+const OK = "http://example.com";
+
+// Simulates a clock shared by every SiteBlock created through it.
+function newWorld({ allowed, period }) {
+  const world = {
+    now: 0,
+    newSb() {
+      const sb = csapuntz.siteblock.newSiteBlock();
+      sb.setTimeCallback(() => world.now);
+      sb.updatePaths("blocked.com");
+      sb.setAllowedUsage(allowed, period);
+      return sb;
+    },
+    // Simulate a browser restart: state round-trips through storage, tab IDs
+    // are renumbered, and the clock advances.
+    restart(sb, downtime) {
+      const saved = JSON.parse(JSON.stringify(sb.getState()));
+      world.now += downtime;
+      const sb2 = world.newSb();
+      sb2.setState(saved);
+      return sb2;
+    },
+    // Minute alarm ticks (checkBlockedTabs -> updateTimeUsed).
+    tick(sb, minutes) {
+      for (let i = 0; i < minutes; i++) {
+        world.now += 60;
+        sb.updateTimeUsed();
+      }
+    },
+  };
+  return world;
+}
+
 describe("browser restart with stale tracked tab IDs", () => {
   it("does not accrue usage when no blocked tab is open after restart", () => {
-    let now = 0;
-    const newSb = () => {
-      const sb = csapuntz.siteblock.newSiteBlock();
-      sb.setTimeCallback(() => now);
-      sb.updatePaths("blocked.com");
-      sb.setAllowedUsage(5, 60); // 5 minutes every 60 minutes
-      return sb;
-    };
-
-    // Session 1: tab 5 is on a blocked site; alarm persists state at t=30.
-    const sb1 = newSb();
-    sb1.blockThisTabChange(5, "http://blocked.com");
-    now = 30;
+    const w = newWorld({ allowed: 5, period: 60 });
+    const sb1 = w.newSb();
+    sb1.blockThisTabChange(5, BLOCKED);
+    w.now = 30;
     sb1.updateTimeUsed();
-    const saved = JSON.parse(JSON.stringify(sb1.getState()));
-    expect(saved.tabs).toEqual([5]);
+    expect(sb1.getState().tabs).toEqual([5]);
 
-    // Browser quits without onRemoved firing; restarts 1000s later.
-    // Tab IDs are renumbered: only tab 1 (not blocked) exists.
-    now = 1000;
-    const sb2 = newSb();
-    sb2.setState(saved);
-    processWindows(sb2, [{ id: 1, url: "http://example.com" }]);
+    // Restart 1000s after the start of the session. Only tab 1 (not blocked).
+    const sb2 = w.restart(sb1, 970);
+    processWindows(sb2, [{ id: 1, url: OK }]);
+    w.tick(sb2, 20);
 
-    // Minute alarm ticks for 20 minutes with no blocked site open.
-    for (let i = 0; i < 20; i++) {
-      now += 60;
-      sb2.updateTimeUsed();
-    }
-
-    // Expect: still has credits, and no stale tracked tabs.
     expect(sb2.getState().tabs).toEqual([]);
-    expect(sb2.getState().ut.time_used).toBeLessThan(60);
+    expect(sb2.getState().ut.time_used).toBe(30);
+    expect(sb2.getBlockedTabs()).toEqual([]); // credits remain
+  });
+
+  it("prunes every stale tab ID, not just the first", () => {
+    const w = newWorld({ allowed: 5, period: 60 });
+    const sb1 = w.newSb();
+    for (const id of [5, 6, 7, 8]) sb1.blockThisTabChange(id, BLOCKED);
+    w.now = 30;
+    sb1.updateTimeUsed();
+    expect(sb1.getState().tabs).toEqual([5, 6, 7, 8]);
+
+    const sb2 = w.restart(sb1, 970);
+    processWindows(sb2, [{ id: 1, url: OK }]);
+    w.tick(sb2, 20);
+
+    expect(sb2.getState().tabs).toEqual([]);
+    expect(sb2.getState().ut.time_used).toBe(30);
+  });
+
+  it("prunes stale IDs but keeps a live blocked tab and its usage", () => {
+    const w = newWorld({ allowed: 5, period: 60 });
+    const sb1 = w.newSb();
+    sb1.blockThisTabChange(5, BLOCKED);
+    sb1.blockThisTabChange(6, BLOCKED);
+    w.now = 30;
+    sb1.updateTimeUsed();
+
+    // After restart, only tab 9 is open and it is on a blocked site.
+    const sb2 = w.restart(sb1, 970);
+    processWindows(sb2, [{ id: 9, url: BLOCKED }]);
+
+    expect(sb2.getState().tabs).toEqual([9]);
+    // Tracking must not have been ended: usage keeps accruing for tab 9.
+    expect(sb2.getState().ut.last_start).not.toBe(-1);
+
+    w.tick(sb2, 10);
+    // First tick discards the stale >120s gap; the next 9 ticks count 60s each.
+    expect(sb2.getState().ut.time_used).toBe(30 + 9 * 60);
+    expect(sb2.getBlockedTabs()).toEqual([9]); // credits exhausted
+  });
+
+  it("prunes stale tabs even when credits are already exhausted", () => {
+    const w = newWorld({ allowed: 1, period: 60 });
+    const sb1 = w.newSb();
+    sb1.blockThisTabChange(5, BLOCKED);
+    w.tick(sb1, 1);
+    expect(sb1.getBlockedTabs()).toEqual([5]); // credits exhausted
+
+    // Downtime > 120s so the gap since the last tick is not charged as usage.
+    const sb2 = w.restart(sb1, 200);
+    processWindows(sb2, [{ id: 1, url: OK }]);
+
+    expect(sb2.getState().tabs).toEqual([]);
+    expect(sb2.getState().ut.time_used).toBe(60);
   });
 });
