@@ -194,6 +194,18 @@ class SiteBlock {
     return blocked && !allowed;
   };
 
+  /**
+   * Stop tracking any tab that is no longer open (e.g. tab IDs saved before a
+   * browser restart), regardless of whether credits remain.
+   * @param {Iterable<number>} openTabIds
+   */
+  pruneTabs = (openTabIds) => {
+    const open = new Set(openTabIds);
+    for (const tabid of this.#tracked_tabs.slice()) {
+      if (!open.has(tabid)) this.blockThisTabChange(tabid, null);
+    }
+  };
+
   getBlockedTabs = () => {
     if (this.#ut.allowed()) return [];
     return this.#tracked_tabs.slice();

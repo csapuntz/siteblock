@@ -113,22 +113,19 @@ async function checkBlockedTabs() {
 
 /** @param {chrome.windows.Window[]} arrayWin */
 async function processWindows(arrayWin) {
-  /** @type {{ [tabId: number]: boolean }} */
-  const tabsSeen = {};
+  /** @type {number[]} */
+  const tabsSeen = [];
 
   for (const w of arrayWin) {
     for (const tab of w.tabs ?? []) {
       await processTab(tab);
-      if (tab.id !== undefined) tabsSeen[tab.id] = true;
+      if (tab.id !== undefined) tabsSeen.push(tab.id);
     }
   }
 
-  const blockedTabs = sb.getBlockedTabs();
-  for (const tabId of blockedTabs) {
-    if (!(tabId in tabsSeen)) {
-      sb.blockThisTabChange(tabId, null);
-    }
-  }
+  // Drop tracked tabs that no longer exist (e.g. IDs saved before a browser
+  // restart), even if credits remain.
+  sb.pruneTabs(tabsSeen);
 
   maybePersistState("processWindows");
 }
