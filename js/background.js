@@ -111,15 +111,18 @@ async function checkBlockedTabs() {
   maybePersistState("checkBlockedTabs");
 }
 
-/** @param {chrome.windows.Window[]} arrayWin */
-async function processWindows(arrayWin) {
-  const tabs = arrayWin.flatMap((w) => w.tabs ?? []);
-
+/**
+ * Reconcile tracking with every open tab. Takes tabs from chrome.tabs.query
+ * rather than chrome.windows.getAll, which omits some window types (e.g. app
+ * windows) and would cause their tabs to be pruned.
+ * @param {chrome.tabs.Tab[]} tabs
+ */
+async function processTabs(tabs) {
   for (const tabId of sb.reconcileTabs(tabs)) {
     await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
   }
 
-  maybePersistState("processWindows");
+  maybePersistState("processTabs");
 }
 
 /**
@@ -132,8 +135,7 @@ async function reloadSettings() {
   const opts = csapuntz.siteblock.read_options(items);
   sb.updatePaths(opts.rules);
   sb.setAllowedUsage(opts.allowed, opts.period);
-  const arrayWin = await chrome.windows.getAll({ populate: true });
-  await processWindows(arrayWin);
+  await processTabs(await chrome.tabs.query({}));
 }
 
 chrome.storage.onChanged.addListener(async (changes, namespace) => {
@@ -202,8 +204,7 @@ async function init() {
       sb.updatePaths(opts.rules);
       sb.setAllowedUsage(opts.allowed, opts.period);
 
-      const arrayWin = await chrome.windows.getAll({ populate: true });
-      await processWindows(arrayWin);
+      await processTabs(await chrome.tabs.query({}));
 
       const alarm = await chrome.alarms.get("checkBlockedTabs");
       if (!alarm) {
