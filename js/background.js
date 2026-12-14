@@ -101,7 +101,17 @@ chrome.tabs.onRemoved.addListener(async (tabid) => {
 
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   await init();
-  const tab = await chrome.tabs.get(activeInfo.tabId);
+  /** @type {chrome.tabs.Tab} */
+  let tab;
+  try {
+    tab = await chrome.tabs.get(activeInfo.tabId);
+  } catch (e) {
+    // The tab closed between the event and the lookup; stop tracking it.
+    console.error(`Tab ${activeInfo.tabId} is gone, untracking:`, e);
+    sb.blockThisTabChange(activeInfo.tabId, null);
+    maybePersistState("onActivated");
+    return;
+  }
   await processTab(tab);
   maybePersistState("onActivated");
 });
