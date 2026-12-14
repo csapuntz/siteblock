@@ -80,7 +80,8 @@ describe("browser restart with stale tracked tab IDs", () => {
 
     // After restart, only tab 9 is open and it is on a blocked site.
     const sb2 = w.restart(sb1, 970);
-    sb2.reconcileTabs([{ id: 9, url: BLOCKED }]);
+    // Credits remain, so the live blocked tab is allowed, not sent to block.
+    expect(sb2.reconcileTabs([{ id: 9, url: BLOCKED }])).toEqual([]);
 
     expect(sb2.getState().tabs).toEqual([9]);
     // Tracking must not have been ended: usage keeps accruing for tab 9.
