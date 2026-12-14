@@ -11,6 +11,9 @@
     "typecheck": "tsc",
     "pack": "zip -r siteblock-$(node -p \"require('./package.json').version\").zip manifest.json html/ js/ --exclude 'js/*.test.js'"
   },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@types/chrome": "^0.3.10",
