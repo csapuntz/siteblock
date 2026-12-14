@@ -24,7 +24,6 @@
 
 # Node
 node_modules/
-package-lock.json
 
 # Coverage
 coverage/
