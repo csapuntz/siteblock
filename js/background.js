@@ -119,7 +119,13 @@ async function checkBlockedTabs() {
  */
 async function processTabs(tabs) {
   for (const tabId of sb.reconcileTabs(tabs)) {
-    await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
+    try {
+      await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
+    } catch (e) {
+      // e.g. the tab was closed since the snapshot, or the user is dragging
+      // it. Don't let one tab abort startup or skip persisting state.
+      console.error(`Failed to block tab ${tabId}:`, e);
+    }
   }
 
   maybePersistState("processTabs");
@@ -204,14 +210,16 @@ async function init() {
       sb.updatePaths(opts.rules);
       sb.setAllowedUsage(opts.allowed, opts.period);
 
-      await processTabs(await chrome.tabs.query({}));
-
+      // Create the alarm first so a failure while processing tabs can't
+      // leave us without the periodic check.
       const alarm = await chrome.alarms.get("checkBlockedTabs");
       if (!alarm) {
         await chrome.alarms.create("checkBlockedTabs", {
           periodInMinutes: 1,
         });
       }
+
+      await processTabs(await chrome.tabs.query({}));
     } catch (error) {
       console.error("Initialization failed:", error);
       // We don't expect Chrome to call handlers if init fails, but
