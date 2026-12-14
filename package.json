@@ -12,7 +12,7 @@
     "pack": "zip -r siteblock-$(node -p \"require('./package.json').version\").zip manifest.json html/ js/ --exclude 'js/*.test.js'"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.8",
+    "@biomejs/biome": "^2.6.11",
     "@types/chrome": "^0.1.38",
     "@vitest/coverage-v8": "^4.1.1",
     "eslint": "^10.1.0",
