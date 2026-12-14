@@ -206,6 +206,30 @@ class SiteBlock {
     }
   };
 
+  /**
+   * Reconcile tracking with the full set of currently open tabs: classify each
+   * tab, then drop tracked tabs that no longer exist (e.g. IDs saved before a
+   * browser restart). Synchronous on purpose, so no tab event can be handled
+   * between tracking a tab and pruning.
+   * @param {{ id?: number, url?: string }[]} tabs
+   * @returns {number[]} IDs of tabs that should be sent to the blocked page
+   */
+  reconcileTabs = (tabs) => {
+    /** @type {number[]} */
+    const open = [];
+    /** @type {number[]} */
+    const toBlock = [];
+    for (const tab of tabs) {
+      if (tab.id === undefined) continue;
+      open.push(tab.id);
+      if (this.blockThisTabChange(tab.id, tab.url ?? null)) {
+        toBlock.push(tab.id);
+      }
+    }
+    this.pruneTabs(open);
+    return toBlock;
+  };
+
   getBlockedTabs = () => {
     if (this.#ut.allowed()) return [];
     return this.#tracked_tabs.slice();

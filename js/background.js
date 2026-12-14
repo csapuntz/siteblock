@@ -113,19 +113,11 @@ async function checkBlockedTabs() {
 
 /** @param {chrome.windows.Window[]} arrayWin */
 async function processWindows(arrayWin) {
-  /** @type {number[]} */
-  const tabsSeen = [];
+  const tabs = arrayWin.flatMap((w) => w.tabs ?? []);
 
-  for (const w of arrayWin) {
-    for (const tab of w.tabs ?? []) {
-      await processTab(tab);
-      if (tab.id !== undefined) tabsSeen.push(tab.id);
-    }
+  for (const tabId of sb.reconcileTabs(tabs)) {
+    await block(tabId, tabs.find((t) => t.id === tabId)?.url ?? "");
   }
-
-  // Drop tracked tabs that no longer exist (e.g. IDs saved before a browser
-  // restart), even if credits remain.
-  sb.pruneTabs(tabsSeen);
 
   maybePersistState("processWindows");
 }

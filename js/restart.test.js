@@ -1,13 +1,6 @@
 import { describe, it, expect } from "vitest";
 import csapuntz from "./siteblock.js";
 
-// Mirrors background.js processWindows(): processTab for each open tab, then
-// drop tracked tabs that no longer exist.
-function processWindows(sb, tabs) {
-  for (const tab of tabs) sb.blockThisTabChange(tab.id, tab.url);
-  sb.pruneTabs(tabs.map((t) => t.id));
-}
-
 const BLOCKED = "http://blocked.com";
 const OK = "http://example.com";
 
@@ -53,7 +46,7 @@ describe("browser restart with stale tracked tab IDs", () => {
 
     // Restart 1000s after the start of the session. Only tab 1 (not blocked).
     const sb2 = w.restart(sb1, 970);
-    processWindows(sb2, [{ id: 1, url: OK }]);
+    sb2.reconcileTabs([{ id: 1, url: OK }]);
     w.tick(sb2, 20);
 
     expect(sb2.getState().tabs).toEqual([]);
@@ -70,7 +63,7 @@ describe("browser restart with stale tracked tab IDs", () => {
     expect(sb1.getState().tabs).toEqual([5, 6, 7, 8]);
 
     const sb2 = w.restart(sb1, 970);
-    processWindows(sb2, [{ id: 1, url: OK }]);
+    sb2.reconcileTabs([{ id: 1, url: OK }]);
     w.tick(sb2, 20);
 
     expect(sb2.getState().tabs).toEqual([]);
@@ -87,7 +80,7 @@ describe("browser restart with stale tracked tab IDs", () => {
 
     // After restart, only tab 9 is open and it is on a blocked site.
     const sb2 = w.restart(sb1, 970);
-    processWindows(sb2, [{ id: 9, url: BLOCKED }]);
+    sb2.reconcileTabs([{ id: 9, url: BLOCKED }]);
 
     expect(sb2.getState().tabs).toEqual([9]);
     // Tracking must not have been ended: usage keeps accruing for tab 9.
@@ -99,6 +92,24 @@ describe("browser restart with stale tracked tab IDs", () => {
     expect(sb2.getBlockedTabs()).toEqual([9]); // credits exhausted
   });
 
+  it("returns the tabs to block when credits are exhausted", () => {
+    const w = newWorld({ allowed: 1, period: 60 });
+    const sb1 = w.newSb();
+    sb1.blockThisTabChange(5, BLOCKED);
+    w.tick(sb1, 1);
+
+    const sb2 = w.restart(sb1, 200);
+    const toBlock = sb2.reconcileTabs([
+      { id: 1, url: OK },
+      { id: 9, url: BLOCKED },
+      { id: 10, url: BLOCKED },
+      { url: BLOCKED }, // no id: ignored
+    ]);
+
+    expect(toBlock).toEqual([9, 10]);
+    expect(sb2.getState().tabs).toEqual([9, 10]);
+  });
+
   it("prunes stale tabs even when credits are already exhausted", () => {
     const w = newWorld({ allowed: 1, period: 60 });
     const sb1 = w.newSb();
@@ -108,7 +119,7 @@ describe("browser restart with stale tracked tab IDs", () => {
 
     // Downtime > 120s so the gap since the last tick is not charged as usage.
     const sb2 = w.restart(sb1, 200);
-    processWindows(sb2, [{ id: 1, url: OK }]);
+    sb2.reconcileTabs([{ id: 1, url: OK }]);
 
     expect(sb2.getState().tabs).toEqual([]);
     expect(sb2.getState().ut.time_used).toBe(60);
