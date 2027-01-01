@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "check:lockfile": "node scripts/check-lockfile.mjs",
     "coverage": "vitest run --coverage",
     "format": "biome format --write",
     "format:check": "biome format",
